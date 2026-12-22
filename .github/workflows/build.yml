@@ -65,3 +65,54 @@ jobs:
             build/
             dist/
           if-no-files-found: warn
+
+  archlinux-rootfs:
+    name: Build Arch Linux Plasma Mobile rootfs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Enable ARM64 emulation
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Download Arch Linux ARM base rootfs
+        run: |
+          mkdir -p build/rootfs
+          curl -fL --retry 3 -o /tmp/archlinuxarm-aarch64.tar.gz https://ca.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
+          sudo tar -xpf /tmp/archlinuxarm-aarch64.tar.gz -C build/rootfs
+
+      - name: Stage hardware and Plasma Mobile configuration
+        run: |
+          python3 scripts/stage-rootfs.py --user alarm --uid 1000 --gid 1000 --output build/rootfs
+
+      - name: Install Plasma Mobile packages
+        run: |
+          printf 'nameserver 1.1.1.1\n' | sudo tee build/rootfs/etc/resolv.conf >/dev/null
+          packages=$(tr '\n' ' ' < profiles/plasma-mobile/packages.txt)
+          sudo chroot build/rootfs /bin/bash -c "pacman-key --init && pacman-key --populate archlinuxarm && pacman -Syu --needed --noconfirm base $packages"
+
+      - name: Create users and enable first boot services
+        run: |
+          sudo chroot build/rootfs /bin/bash -c "
+            getent group alarm >/dev/null || groupadd -r alarm
+            getent passwd alarm >/dev/null || useradd -m -g alarm -G wheel,audio,video,input,network -u 1000 alarm
+            systemctl enable NetworkManager bluetooth sddm 2>/dev/null || true
+            pacman -Qq | sort > /usr/share/tb311fu-packages.txt
+          "
+
+      - name: Package rootfs
+        run: |
+          sudo rm -f build/rootfs/etc/resolv.conf
+          sudo tar -C build/rootfs -czpf dist/tb311fu-archlinux-plasma-mobile-rootfs.tar.gz .
+
+      - name: Upload Plasma Mobile rootfs
+        uses: actions/upload-artifact@v4
+        with:
+          name: tb311fu-archlinux-plasma-mobile-rootfs-${{ github.sha }}
+          path: dist/tb311fu-archlinux-plasma-mobile-rootfs.tar.gz
+          if-no-files-found: error
