@@ -82,13 +82,16 @@ jobs:
 
       - name: Download Arch Linux ARM base rootfs
         run: |
-          mkdir -p build/rootfs
+          mkdir -p /tmp/archlinuxarm-aarch64
           curl -fL --retry 3 -o /tmp/archlinuxarm-aarch64.tar.gz https://ca.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
-          sudo tar -xpf /tmp/archlinuxarm-aarch64.tar.gz -C build/rootfs
+          sudo tar -xpf /tmp/archlinuxarm-aarch64.tar.gz -C /tmp/archlinuxarm-aarch64
 
       - name: Stage hardware and Plasma Mobile configuration
         run: |
           python3 scripts/stage-rootfs.py --user alarm --uid 1000 --gid 1000 --output build/rootfs
+          sudo cp -a build/rootfs/. /tmp/archlinuxarm-aarch64/
+          rm -rf build/rootfs
+          sudo mv /tmp/archlinuxarm-aarch64 build/rootfs
 
       - name: Install Plasma Mobile packages
         run: |
@@ -99,7 +102,7 @@ jobs:
       - name: Create users and enable first boot services
         run: |
           sudo chroot build/rootfs /bin/bash -c "
-            getent group alarm >/dev/null || groupadd -r alarm
+            getent group alarm >/dev/null || groupadd -g 1000 alarm
             getent passwd alarm >/dev/null || useradd -m -g alarm -G wheel,audio,video,input,network -u 1000 alarm
             systemctl enable NetworkManager bluetooth sddm 2>/dev/null || true
             pacman -Qq | sort > /usr/share/tb311fu-packages.txt
@@ -108,6 +111,7 @@ jobs:
       - name: Package rootfs
         run: |
           sudo rm -f build/rootfs/etc/resolv.conf
+          mkdir -p dist
           sudo tar -C build/rootfs -czpf dist/tb311fu-archlinux-plasma-mobile-rootfs.tar.gz .
 
       - name: Upload Plasma Mobile rootfs
