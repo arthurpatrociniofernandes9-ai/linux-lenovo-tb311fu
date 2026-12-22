@@ -83,7 +83,7 @@ jobs:
       - name: Download Arch Linux ARM base rootfs
         run: |
           mkdir -p /tmp/archlinuxarm-aarch64
-          curl -fL --retry 3 -o /tmp/archlinuxarm-aarch64.tar.gz https://ca.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
+          curl -fL --retry 3 -o /tmp/archlinuxarm-aarch64.tar.gz http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
           sudo tar -xpf /tmp/archlinuxarm-aarch64.tar.gz -C /tmp/archlinuxarm-aarch64
 
       - name: Stage hardware and Plasma Mobile configuration
