@@ -1,0 +1,67 @@
+name: Build Lenovo TB311FU
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build kernel and userspace
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gcc-aarch64-linux-gnu git flex bison libssl-dev python3 python3-pip unzip
+
+      - name: Checkout pinned Android kernel source
+        run: |
+          git clone --filter=blob:none https://android.googlesource.com/kernel/common "$RUNNER_TEMP/tb311fu-kernel/common"
+          git -C "$RUNNER_TEMP/tb311fu-kernel/common" checkout 1782065b5f3dad41d3785247e50820553c3473e6
+
+      - name: Download pinned Android Clang toolchain
+        run: |
+          mkdir -p "$RUNNER_TEMP/tb311fu-kernel/toolchains"
+          curl -fL --retry 3 -o /tmp/clang-r510928.zip https://dl.google.com/android/repository/clang-r510928-linux-x86.zip
+          unzip -q /tmp/clang-r510928.zip -d "$RUNNER_TEMP/tb311fu-kernel/toolchains"
+
+      - name: Apply kernel patch
+        run: git -C "$RUNNER_TEMP/tb311fu-kernel/common" apply "$GITHUB_WORKSPACE/kernel/patches/0001-host-openssl.patch"
+
+      - name: Build kernel
+        env:
+          KERNEL_SRC: ${{ runner.temp }}/tb311fu-kernel/common
+          CLANG_BIN: ${{ runner.temp }}/tb311fu-kernel/toolchains/clang-r510928/bin
+        run: ./scripts/build-kernel
+
+      - name: Build device modules
+        env:
+          KERNEL_SRC: ${{ runner.temp }}/tb311fu-kernel/common
+          CLANG_BIN: ${{ runner.temp }}/tb311fu-kernel/toolchains/clang-r510928/bin
+        run: ./scripts/build-modules gpu bluetooth scanout waydroid
+
+      - name: Build userspace and stage rootfs
+        env:
+          CC: aarch64-linux-gnu-gcc
+        run: |
+          ./scripts/build-userspace
+          python3 scripts/stage-rootfs.py --user alarm --uid 1000 --gid 1000
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tb311fu-build-${{ github.sha }}
+          path: |
+            build/
+            dist/
+          if-no-files-found: warn
